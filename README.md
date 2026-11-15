@@ -16,6 +16,7 @@ Works on **Linux and macOS**, both in GUI and in the terminal.
    - [Node.js / TypeScript tooling](#41-nodejs--typescript-tooling)
    - [Python tooling](#42-python-tooling)
    - [System packages](#43-system-packages)
+   - [Pi coding agent](#44-pi-coding-agent)
 5. [Tree-sitter Grammars](#5-tree-sitter-grammars)
 6. [Verify the Setup](#6-verify-the-setup)
 7. [Repository Layout](#7-repository-layout)
@@ -38,6 +39,7 @@ Works on **Linux and macOS**, both in GUI and in the terminal.
 | IDE features | `eglot` + [`rassumfrassum`](https://github.com/joaotavora/rassumfrassum) (`rass`) to multiplex several servers per project |
 | Python | `basedpyright` + `ruff` (LSP + format-on-save) + `uv-mode` |
 | TypeScript / TSX | `tsc --lsp` + `tailwindcss-language-server` (multiplexed) |
+| AI coding agent | `pilish` — Emacs frontend for the [`pi`](https://pi.dev) CLI (`M-x pi`) |
 | Git | Magit |
 | Terminal | `vterm` + `multi-vterm` (several terminals, `C-c t` prefix) |
 | Windows / frames | Native `tab-bar-mode` with numeric tabs (`C-z` prefix) |
@@ -79,6 +81,8 @@ emacs --version
 - A C compiler and `make` (`gcc`/`clang`, `build-essential` on Debian/Ubuntu, `base-devel` on Arch) — needed for `vterm`'s native module and for compiling Tree-sitter grammars
 - `zsh` (optional) — `init-core.el` resolves it with `(executable-find "zsh")` and uses it
   for shell commands when installed; if it is missing, Emacs' default shell is kept
+- `pi` (optional) — the [`pi` coding agent CLI](https://pi.dev) (1.1.0 or newer) drives
+  `pilish`, the AI chat in Emacs (§4.4); it needs Node.js ≥ 22.19 on the same host
 
 ---
 
@@ -122,6 +126,12 @@ effective search order puts your own tools ahead of system ones (a stale
 3. `~/.cargo/bin`
 4. `/opt/homebrew/bin`  ← macOS Homebrew (GUI Emacs does not inherit your shell `PATH`)
 5. `/usr/local/bin`  ← lowest priority
+
+Two more directories are added by `lisp/init-pilish.el`, the first time an AI session is
+started rather than at every launch, because a desktop/GUI launch inherits neither: the
+`pi` installer's `~/.pi/agent/bin`, and the newest `~/.nvm/versions/node/*/bin` — the
+`pi` launcher is a `#!/usr/bin/env node` script, so `node` has to be in the environment,
+not only in `exec-path` (§4.4).
 
 ### 4.1 Node.js / TypeScript tooling
 
@@ -214,6 +224,33 @@ uv tool install rassumfrassum     # provides `rass`, the LSP multiplexer
 
 `editorconfig-mode` is pure Elisp — no `editorconfig-core-c` binary needed.
 
+### 4.4 Pi coding agent
+
+[`pilish`](https://github.com/dnouri/pilish) is an Emacs frontend for the
+[`pi`](https://pi.dev) coding agent: the conversation renders as Markdown in the upper
+window, prompts are composed in an ordinary buffer below, and both talk to the `pi` CLI
+through its RPC mode — so providers, credentials, sessions, skills and prompt templates
+are shared with the command line instead of duplicated.
+
+```bash
+# Install the CLI (npm, or `mise use -g npm:@earendil-works/pi-coding-agent@latest`)
+npm install -g @earendil-works/pi-coding-agent
+
+# Authenticate once out of band: /login is interactive and cannot run inside Emacs
+pi            # then type /login in the terminal, pick a provider, quit
+```
+
+Then `M-x pi` (an alias for `pilish`) in a project starts or focuses that project's
+session; keys are in §9. `M-x pilish-session-browser` (`C-c C-r` in a session) lists
+saved sessions, and `M-x pilish-toggle` hides and shows the pair of windows.
+
+Nothing in this config talks to a model by itself, so a missing CLI is harmless: the
+first `M-x pi` warns instead of starting, and `pilish-executable` can be pointed at an
+absolute path or at `npx` if you prefer not to install globally. Pilish also needs the
+`markdown`/`markdown-inline` grammars (§5). Read the upstream section on project trust
+before running it in an unfamiliar repository — project-local `.pi` resources are
+approved by default (`pilish-project-trust-policy` is `approve`).
+
 ---
 
 ## 5. Tree-sitter Grammars
@@ -255,6 +292,15 @@ shell files to `bash-ts-mode`.
 The mapping in effect: `.ts → typescript-ts-mode`, `.tsx → tsx-ts-mode`, `.js/.jsx/.mjs/.cjs → js-ts-mode`, `.py → python-ts-mode`, `.json → json-ts-mode`, `.ya?ml → yaml-ts-mode`, `.sh → bash-ts-mode`, `.zsh → sh-mode`.
 Indent defaults: Python 4, JS/TS 2, CSS 2.
 
+`markdown` and `markdown-inline` are deliberately **not** in `init-treesit.el`: `pilish`
+(§4.4) renders its chat with them and pins tested builds in
+`pilish-essential-grammar-recipes` — the `v0.4.1` pin that `md-ts-mode` registers on load
+writes past a fixed 1 KB scanner buffer on deeply nested documents (Emacs itself ships no
+`markdown` recipe at all, so `init-treesit.el` is not the source of that pin). When pilish installs a grammar it puts its own recipe first, so `M-x
+pilish-install-grammars` builds the fixed release either way; it also offers the optional
+grammars used to highlight fenced code blocks in the chat (they overlap the languages
+above, pinned to their own tags).
+
 ---
 
 ## 6. Verify the Setup
@@ -266,6 +312,8 @@ which tsc rass basedpyright-langserver ruff rg
 Inside Emacs:
 
 ```
+M-x pi                       # in a project: AI chat above, prompt buffer below (§4.4)
+M-: (executable-find "pi")   ;; => path to the pi CLI, not nil
 M-x eglot                    # in a .ts / .tsx / .py file: "EGLOT (... running)" in the modeline
 M-x consult-ripgrep          # project-wide search
 M-x vterm                    # native terminal (module already built at first startup, §3)
@@ -307,7 +355,8 @@ to a single program deliberately; compare with `C-h v eglot-server-programs`.
 │   ├── init-languages.el   # per-language servers, uv/ruff, markdown, dockerfile
 │   ├── init-git.el         # Magit
 │   ├── init-terminal.el    # tab-bar (C-z) + vterm + multi-vterm (C-c t)
-│   └── init-editing.el     # multiple-cursors, vundo, envrc, editorconfig, ws-butler
+│   ├── init-editing.el     # multiple-cursors, vundo, envrc, editorconfig, ws-butler
+│   └── init-pilish.el      # pilish: AI chat for the `pi` CLI (M-x pi), pi/node PATH setup
 ├── elpa/                  # installed packages (gitignored)
 ├── eln-cache/             # native compilation cache (gitignored)
 └── tree-sitter/           # compiled grammars, libtree-sitter-*.so (gitignored)
@@ -364,6 +413,19 @@ Branches: `master` is the stable branch, `develop` is where work happens.
   tab after the project or directory it starts in — `tab-bar` would otherwise label it
   with the `*vterm<N>*` buffer name. `multi-vterm-buffer-name` controls those buffer
   names, and `multi-vterm-dedicated-window-height-percent` (30) the bottom window's size.
+- **init-pilish.el** — `pilish`, the Emacs frontend for the `pi` coding agent (§4.4):
+  `M-x pi` (an alias for `pilish`) opens the chat/prompt pair for the current project.
+  Deferred with `:commands`, because loading it pulls in `magit-section`, `transient`,
+  `md-ts-mode` and `markdown-table-wrap` (`transient` and `compat` are built into Emacs
+  31 and `magit-section` is already there from Magit, so only the last two arrive from
+  MELPA). `my/ensure-pi-on-path` runs once before the first session and adds
+  `my/pi-bin-dirs` plus a directory holding `node` — `my/nvm-node-bin-dir` picks the
+  newest `~/.nvm/versions/node/*` release, and `$XDG_DATA_HOME/pi-node/current/bin` is
+  tried first — because pi's `env node` shebang reads `$PATH`, not `exec-path`; what is
+  still missing produces a warning rather than an error, since `pilish-executable` may
+  name `npx` or an absolute path instead. Markdown files keep using `markdown-mode`:
+  `md-ts-mode` touches `auto-mode-alist` only inside `md-ts-mode-enable-global`, which is
+  never called here.
 
 ---
 
@@ -454,6 +516,25 @@ the keymap exceptions, `C-c ESC`, the `C-z` tab prefix — applies to all of the
 (`C-c C-c`, `C-c C-l`, `C-c C-y`), and a sequence that prefix cannot complete falls through
 to the global keymap.
 
+### Pi coding agent (`pilish`, `M-x pi`)
+
+No global keys — start a session with `M-x pi` / `M-x pilish` in a project, or
+`M-x pilish-toggle` to hide and show it. Everything below is local to pilish's own two
+buffers; `?` and `C-h .` show the rest, and `C-c C-p` is the menu holding the full set.
+
+| Key | Context | Action |
+| --- | --- | --- |
+| `C-c C-c` / `M-RET` | input | send; queues a follow-up if pi is busy (in chat: compact context) |
+| `C-c C-s` | input | steer the running turn, after the current tool call |
+| `C-c C-k` | input, chat | abort the current response or compaction |
+| `C-c C-p` | input, chat | transient menu (models, skills, prompt templates, images) |
+| `C-c C-m` / `C-c C-t` | input, chat | select model / cycle thinking level |
+| `C-c C-r` / `C-c C-n` | input, chat | session browser / new session |
+| `M-p` / `M-n`, `C-r` | input | prompt history, incremental history search |
+| `TAB` | input | complete `/` commands and paths (`@` searches project files) |
+| `TAB`, `n`/`p`, `RET` | chat | fold thinking and tool output, jump between messages, follow links |
+| `i` / `q` | chat | focus the input window / quit the session |
+
 ### Editing
 
 | Key | Action |
@@ -490,10 +571,13 @@ Installed automatically on first launch (`use-package-always-ensure` plus
 - **Editing**: `multiple-cursors`, `vundo`, `ws-butler`, `mwim`, `envrc`, `editorconfig`
 - **Languages**: `markdown-mode`, `dockerfile-mode`, `uv-mode`, `ruff-format` (pulls `reformatter`, `pythonic`)
 - **Git / terminal**: `magit`, `vterm`, `multi-vterm`
+- **AI coding agent**: `pilish` (pulls `md-ts-mode`, `markdown-table-wrap`)
 
 Transitive dependencies (`dash`, `s`, `f`, `cond-let`, `with-editor`, `magit-section`, `inheritenv`, `reformatter`, `pythonic`, `llama`) are pulled in automatically.
 
-`which-key` and `editorconfig` are used by the config but are **built into Emacs 31**, so they never appear in `elpa/`.
+`which-key`, `editorconfig`, `transient` and `compat` are used by the config but are
+**built into Emacs 31**, so they never appear in `elpa/` — the built-in `transient` is
+0.13.x, new enough for pilish, which is why no `transient` upgrade is installed.
 
 `ivy`/`swiper` are gone (buffer search is plain isearch plus Consult); they remain in
 `elpa/` on an existing checkout until `M-x package-autoremove` removes the orphans. The
@@ -523,6 +607,9 @@ same applies to `eat` if you installed it earlier — `multi-vterm` sits on top 
 | `vterm` prompts to compile and then fails, or startup warns `Could not build vterm's native module` | Install `cmake`, a C/C++ compiler, and `libvterm` headers (§4.3) and restart — `init.el` rebuilds it. Read the `*Install vterm*` buffer for the compiler error. |
 | `M-x multi-vterm` fails with `Autoloading file …/multi-vterm.elc failed to define function multi-vterm` | A half-written `multi-vterm.elc` — a byte-compile interrupted while `vterm`'s module was missing — is shadowing the source, because a `.elc` is loaded in preference to its `.el`. `rm ~/.emacs.d/elpa/multi-vterm-*/multi-vterm.elc` then `M-x package-reinstall RET multi-vterm` (or recompile with `M-: (byte-compile-file (locate-library "multi-vterm.el"))`). The `my/ensure-vterm-module` bootstrap keeps a fresh install from hitting this. |
 | `consult-ripgrep` fails with `Searching for program: No such file or directory` | Install `ripgrep`. |
+| `M-x pi` warns that `pi` or `node` is not on Emacs' PATH, or the chat shows `env: node: No such file or directory` | `my/ensure-pi-on-path` (§8) found neither `~/.pi/agent/bin` nor an nvm Node — install the CLI (§4.4), or set `pilish-executable` to an absolute path or an `npx` invocation. |
+| Pilish has no models to offer | The CLI is unauthenticated: run plain `pi` in a terminal, type `/login`, then `C-c C-p` → reload in the chat (§4.4). |
+| Chat shows raw Markdown, or tables are mangled | The `markdown`/`markdown-inline` grammars are missing or are the vulnerable `v0.4.1` build — `M-x pilish-install-grammars`, then restart Emacs (§5). |
 | Markdown export does nothing | Install `pandoc`, or set `markdown-command` to something available. |
 | Fonts/icons look wrong in the terminal | This config uses no icon fonts on purpose; pick a Nerd Font only if you add icon packages. |
 | Emacs is slow on first run after `git pull` | Native recompilation in progress; check the `*Native-Compilation Errors*` / `*Warnings*` buffers and let the queue drain. |

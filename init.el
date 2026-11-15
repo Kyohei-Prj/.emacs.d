@@ -107,5 +107,6 @@ reports the toolchain error."
 (require 'init-git)
 (require 'init-terminal)
 (require 'init-editing)
+(require 'init-pilish)
 
 ;;; init.el ends here
